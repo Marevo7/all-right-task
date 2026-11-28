@@ -21,7 +21,7 @@ Scope:
 
 ## Tech stack
 
-- Node.js 20 LTS
+- Node.js 22 LTS (`engines.node: ">=22"` in package.json, `@types/node@^22`)
 - `@playwright/test` (latest stable) + TypeScript, `strict: true`
 - No other test frameworks, no axios/supertest. Use Playwright's `request` fixture / `APIRequestContext` for API tests.
 - No extra dependencies without asking first. Every new package must be justified.
@@ -117,8 +117,8 @@ Re-verify each row with a real request before relying on it.
 ## CI rules (GitHub Actions)
 
 - Trigger: `push` and `pull_request`.
-- Steps: checkout → setup-node with npm cache → `npm ci` → `npx playwright install --with-deps chromium` → `npx playwright test`.
-- Upload `playwright-report/` with `actions/upload-artifact@v4`, `if: always()`, `retention-days: 14`.
+- Steps: checkout → setup-node (Node 22) with npm cache → `npm ci` → `npx playwright install --with-deps chromium` → `npx playwright test`.
+- Upload `playwright-report/` with `actions/upload-artifact@v7`, `if: always()`, `retention-days: 14`.
 - Set `CI=true` (GitHub sets it by default). No secrets are required.
 
 ## Code style
