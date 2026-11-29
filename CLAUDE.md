@@ -36,7 +36,8 @@ Scope:
 │   ├── pages/                 # Page Objects for saucedemo
 │   ├── api/                   # thin API client for restful-booker
 │   ├── fixtures/              # custom Playwright fixtures
-│   └── data/                  # test data builders / factories
+│   ├── data/                  # test data builders / factories
+│   └── utils/                 # small shared helpers (e.g. price parsing)
 ├── tests/
 │   ├── ui/
 │   └── api/
@@ -88,22 +89,38 @@ After every code change: run the affected project and `npx tsc --noEmit`. Report
 - Wrap endpoints in a thin client in `src/api/`. No business assertions inside the client.
 - Auth: `POST /auth` with `{ "username": "admin", "password": "password123" }` returns `{ token }`.
   Protected requests (`PUT`, `PATCH`, `DELETE`) send the token as **`Cookie: token=<token>`**. Not `Authorization: Bearer`.
-- Always send `Accept: application/json`. Without it the API may respond `418`.
+- Always send `Accept: application/json`. Without it, or with an unsupported value, the API responds `418`.
 - Every test creates its own booking with unique data (e.g. timestamp or random suffix). Never reuse or depend on existing bookings: the public instance resets data periodically and is shared with other users.
 - Validate status code **and** response body (fields and values), not just `response.ok()`.
 - Type request/response bodies with TypeScript interfaces in `src/api/`.
 
-### Known API behaviors that differ from common REST expectations
+### Source of truth
 
-Assert the **documented / expected** behavior. If the real API differs, it is a bug candidate:
+Pick the expected value for every assertion in this order:
 
-| Case | Common expectation | Actual (verify!) |
-|---|---|---|
-| `DELETE /booking/:id` success | `200` / `204` | `201 Created` |
-| `POST /auth` wrong credentials | `401` | `200` with `{"reason":"Bad credentials"}` |
-| `POST /booking` invalid body | `400` | `500` |
+1. If the behavior is described in `/apidoc`, assert the documented behavior.
+2. If `/apidoc` says nothing, assert standard HTTP semantics (RFC 9110).
+3. If `/apidoc` itself contradicts HTTP semantics (e.g. `DELETE` returns `201`), assert the documented behavior
+   and report the contradiction to the user as a **low-severity** bug candidate. No `test.fail()` in this case.
 
-Re-verify each row with a real request before relying on it.
+If the real API differs from the value chosen by rule 1 or 2, it is a product bug: follow "Handling found bugs".
+`/apidoc` documents success responses only, so every negative case falls under rule 2.
+
+### Known API behaviors
+
+Verified with real requests on 2026-11-29. Re-verify a row before relying on it.
+
+| Case | `/apidoc` | RFC 9110 | Actual | Assert | Rule / classification |
+|---|---|---|---|---|---|
+| `POST /booking` success | `200` | `201` + `Location` (SHOULD) | `200` | `200` | informational: acceptable (RFC SHOULD), not a bug |
+| `DELETE /booking/:id` success | `201 Created` | `200` / `204` | `201`, body `Created` | `201` | 3: low-severity doc contradiction (one report together with `GET /ping`) |
+| `GET /ping` | `201 Created` | `200` | `201`, body `Created` | `201` | 3: low-severity doc contradiction (one report together with `DELETE`) |
+| `GET /booking/:id` after delete | not documented | `404` | `404`, body `Not Found` | `404` | 2: matches |
+| `POST /auth` wrong credentials | not documented | `401` | `200`, `{"reason":"Bad credentials"}` | body has no `token` (normal test); status not tested | 2: confirmed bug (status code only), bug report only |
+| `POST /booking` missing required fields | not documented | `400` | `500`, body `Internal Server Error`; no booking created | not tested | 2: confirmed bug, bug report only |
+| `PUT` / `DELETE /booking/:id` without token / invalid token | not documented | `401` | `403`, body `Forbidden`; booking unchanged | `403` | accepted deviation |
+| `DELETE /booking/:id` already deleted | not documented | `404` | `405`, body `Method Not Allowed`, no `Allow` header | not tested | 2: confirmed bug, bug report only |
+| Missing or unsupported `Accept` | `application/json` or `application/xml` | no `Accept`: any type is acceptable; unsupported: `406` or default type | `418`; `POST /booking` still creates the booking | not tested, the client always sends `Accept: application/json` | 2: confirmed bug, bug report only |
 
 ## Handling found bugs
 
@@ -112,6 +129,9 @@ Re-verify each row with a real request before relying on it.
   1. Stop and report it to the user with the request/steps, expected and actual result.
   2. After user confirmation, keep the test asserting the **expected** behavior and mark it with `test.fail()` plus an annotation: `test.info().annotations.push({ type: 'bug', description: 'BUG-00X: <short title>' })`.
   3. The user writes the bug report in README.md.
+- Never use `test.fail()` on security or authorization assertions: `test.fail()` passes on ANY failure and would hide a real security regression.
+  If a bug touches auth, split it: the security property (e.g. no `token` issued for wrong credentials) goes into a normal test,
+  and only the non-security part (e.g. the status code) may use `test.fail()`.
 - If a test fails for any other reason (selector, timing, data), fix the root cause. Do not add retries, timeouts, or `force: true` to hide it.
 
 ## CI rules (GitHub Actions)
@@ -143,5 +163,6 @@ Re-verify each row with a real request before relying on it.
 ## Language
 
 - Code, test titles, comments, commit message suggestions: **English**.
-- README.md, AI_WORKLOG.md, bug reports: **Ukrainian** (українською мовою).
+- README.md, including bug reports: **English**.
+- AI_WORKLOG.md: **Ukrainian** (українською мовою).
 - Replies to the user in chat: **Ukrainian**.

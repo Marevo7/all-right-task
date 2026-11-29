@@ -1,6 +1,12 @@
 import { defineConfig, devices } from '@playwright/test';
 import { config } from './src/config';
 
+const uiUse = {
+  ...devices['Desktop Chrome'],
+  baseURL: config.ui.baseURL,
+  testIdAttribute: 'data-test',
+};
+
 export default defineConfig({
   testDir: './tests',
   fullyParallel: true,
@@ -13,12 +19,18 @@ export default defineConfig({
   },
   projects: [
     {
+      name: 'ui-setup',
+      testDir: './tests/ui',
+      testMatch: /.*\.setup\.ts/,
+      use: uiUse,
+    },
+    {
       name: 'ui',
       testDir: './tests/ui',
+      dependencies: ['ui-setup'],
       use: {
-        ...devices['Desktop Chrome'],
-        baseURL: config.ui.baseURL,
-        testIdAttribute: 'data-test',
+        ...uiUse,
+        storageState: config.ui.authFile,
       },
     },
     {
